@@ -203,14 +203,31 @@ export class Manager implements vscode.TaskProvider, vscode.TerminalLinkProvider
         uri,
         startIndex: match.index,
         length: filepath.length,
-        tooltip: '[SSH FS] Open file',
+        tooltip: '[SSH FS] Open file or folder',
       });
     }
     return links;
   }
   public async handleTerminalLink(link: TerminalLinkUri): Promise<void> {
-    if (!link.uri) return;
-    await vscode.window.showTextDocument(link.uri);
+    const { uri } = link;
+    if (!uri) return;
+    const stat = await vscode.workspace.fs.stat(uri).then(result => result, () => undefined);
+    if (stat && (stat.type & vscode.FileType.Directory)) {
+      const action = await vscode.window.showInformationMessage(
+        `Open directory ${uri.path}?`,
+        'Add to Workspace', 'Open in New Window', 'Ignore',
+      );
+      if (action === 'Add to Workspace') {
+        const index = vscode.workspace.workspaceFolders?.length ?? 0;
+        if (!vscode.workspace.updateWorkspaceFolders(index, 0, { uri })) {
+          void vscode.window.showErrorMessage(`Could not add ${uri.path} to the workspace.`);
+        }
+      } else if (action === 'Open in New Window') {
+        await vscode.commands.executeCommand('vscode.openFolder', uri, { forceNewWindow: true });
+      }
+      return;
+    }
+    await vscode.window.showTextDocument(uri);
   }
   /* Commands (stuff for e.g. context menu for ssh-configs tree) */
   public async commandConnect(config: FileSystemConfig) {
